@@ -1,0 +1,65 @@
+---
+- name: Require an available or project-managed Caddy container name
+  ansible.builtin.assert:
+    that: not tg_previous_site.exists or (tg_previous_site.container.Config.Labels | default({}, true)).get('io.megatg.site') == 'true'
+
+- name: Determine stable site address on the proxy bridge
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, 'import ipaddress, sys; print(ipaddress.IPv4Network(sys.argv[1])[-2])', "{{ tg_subnet }}"]
+  check_mode: false
+  changed_when: false
+  register: tg_site_address
+
+- name: Route ordinary TLS to the site for either engine
+  ansible.builtin.set_fact:
+    tg_mtg_fronting_host: "{{ tg_site_address.stdout }}"
+    tg_mtproxy_fronting_ip: "{{ tg_site_address.stdout }}"
+
+- name: Create site directory
+  ansible.builtin.file:
+    path: /etc/megatg/site
+    state: directory
+    mode: '0755'
+
+- name: Generate the static site once
+  ansible.builtin.script:
+    cmd: generate-decoy.py /etc/megatg/site
+    executable: /usr/bin/python3
+    creates: /etc/megatg/site/index.html
+
+- name: Install Caddy configuration
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: /etc/megatg/Caddyfile
+    mode: '0644'
+
+- name: Run Caddy with persistent ACME storage
+  community.docker.docker_container:
+    name: megatg-caddy
+    image: caddy:2.11.9-alpine
+    pull: missing
+    state: started
+    restart_policy: unless-stopped
+    network_mode: "{{ tg_network }}"
+    networks:
+      - name: "{{ tg_network }}"
+        ipv4_address: "{{ tg_site_address.stdout }}"
+    published_ports: "{{ ['0.0.0.0:80:80'] + (['[::]:80:80'] if tg_publish_ipv6 else []) }}"
+    volumes:
+      - /etc/megatg/Caddyfile:/etc/caddy/Caddyfile:ro
+      - /etc/megatg/site:/srv:ro
+      - megatg-caddy-data:/data
+      - megatg-caddy-config:/config
+    labels:
+      io.megatg.site: "true"
+      io.megatg.site-config: "{{ lookup('template', 'Caddyfile.j2') | hash('sha256') }}"
+
+- name: Wait for a trusted certificate and the site before switching traffic
+  ansible.builtin.command:
+    argv: [curl, --noproxy, '*', --fail, --silent, --show-error, --max-time, '5', --connect-to, "{{ tg_domain }}:443:{{ tg_site_address.stdout }}:443", "https://{{ tg_domain }}/"]
+  register: tg_site_response
+  until: tg_site_response.rc == 0 and 'art.svg' in tg_site_response.stdout
+  retries: 36
+  delay: 5
+  changed_when: false
+  when: not ansible_check_mode

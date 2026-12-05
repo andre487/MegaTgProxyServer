@@ -21,6 +21,25 @@
         timeout: 10
       delegate_to: localhost
       become: false
+    - name: Verify public site and Telegram on the same port
+      when: tg_node_role | default('proxy') == 'proxy' and tg_faketls_site | default(false) | bool
+      delegate_to: localhost
+      become: false
+      block:
+        - name: Verify the site certificate and static page
+          ansible.builtin.command:
+            argv: [curl, --noproxy, '*', --fail, --silent, --show-error, --max-time, '15', --connect-to, "{{ tg_domain }}:443:{{ tg_endpoint | default(ansible_host) }}:{{ tg_port }}", "https://{{ tg_domain }}/"]
+          register: tg_public_site
+          changed_when: false
+          failed_when: tg_public_site.rc != 0 or 'art.svg' not in tg_public_site.stdout
+
+        - name: Verify Telegram through the public FakeTLS endpoint
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", -E, "{{ playbook_dir }}/../tools/probe_mtproxy_tls.py", "{{ tg_domain }}", "{{ tg_endpoint | default(ansible_host) }}", --secret-stdin, "{{ tg_port | string }}"]
+            stdin: "{{ tg_secret }}"
+          changed_when: false
+          no_log: true
+
     - name: Probe SSH SOCKS egress
       ansible.builtin.command:
         argv: [curl, --fail, --silent, --show-error, --connect-timeout, '5', --max-time, '15', --proxy, "socks5h://{{ tg_gateway }}:{{ tg_ssh_socks_port }}", 'https://api.ipify.org']
