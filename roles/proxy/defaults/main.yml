@@ -4,7 +4,7 @@ tg_domain: www.example.com
 tg_port: 443
 tg_egress: direct
 tg_container_name: "{{ 'mtg-proxy' if tg_engine == 'mtg' else 'mtproto-proxy' }}"
-tg_image: "{{ 'nineseconds/mtg:2.2.8' if tg_engine == 'mtg' else 'megatg/mtproxy:' ~ tg_mtproxy_source_ref[:12] ~ '-minimal' }}"
+tg_image: "{{ 'nineseconds/mtg:2.3.0' if tg_engine == 'mtg' else 'megatg/mtproxy:' ~ tg_mtproxy_source_ref[:12] ~ '-minimal' }}"
 tg_mtg_template: mtg.toml.j2
 tg_network: mtg_net
 tg_bridge: br-mtg
