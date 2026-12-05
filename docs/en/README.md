@@ -102,6 +102,8 @@ that group's vars. Keep it outside the public repository. inventory-path, .hooks
 | `tg_mtproxy_volume` | Official MTProxy data volume; default megatg-mtproxy-data |
 | `tg_unattended_upgrades` | Set explicitly; true enables periodic unattended updates |
 
+If the MTG FakeTLS domain resolves to the proxy itself, set `tg_mtg_fronting_host` to prevent ordinary TLS from looping back to the public listener. For a node without an HTTPS cover site, use `127.0.0.1`. Port 443 is unused inside the container and MTG listens on 3128.
+
 Set tg_engine, tg_mode, tg_egress, tg_port, and tg_container_name explicitly: standalone
 verify/configs do not load role defaults. FakeTLS requires an ASCII/IDNA hostname.
 Configuration files live only in `templates/`, not inventory, defaults or tasks.
@@ -208,8 +210,10 @@ One-off migration scripts/playbooks belong outside the production repository.
 
 Apply runs across hosts in parallel using the default Ansible strategy (up to 5 forks by default).
 Set `--forks N` (`-f N`) to control concurrency.
-Container recreation interrupts sessions. verify is a readiness check, not an MTProto
-session: test messages/media in Telegram from the affected network after deployment.
+Container recreation interrupts sessions. For the main jump route (`faketls`),
+apply checks the Telegram response through the local tunnel before switching HAProxy.
+Verify repeats the check through the public endpoint. Test messages and media in
+Telegram from the affected network after deployment.
 To update one host at a time, run separate applies with `--limit HOST`.
 A failed verification leaves changes applied. If recovery is needed, restore the prior
 inventory values and previous image/source revision, reapply, and verify. Images

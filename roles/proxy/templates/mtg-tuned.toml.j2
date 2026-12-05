@@ -7,6 +7,9 @@ auto-update = {{ tg_mtg_auto_update | default(false) | to_json }}
 tolerate-time-skewness = "5s"
 allow-fallback-on-unknown-dc = false
 [domain-fronting]
+{% if tg_mtg_fronting_host is defined %}
+host = {{ tg_mtg_fronting_host | to_json }}
+{% endif %}
 [network]
 dns = "https://1.1.1.1"
 proxies = {{ (['socks5://' ~ tg_gateway ~ ':' ~ tg_ssh_socks_port|string] if tg_egress == 'ssh' else []) | to_json }}
