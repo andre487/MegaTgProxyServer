@@ -1,0 +1,16 @@
+---
+- name: Inspect existing Docker network ownership
+  community.docker.docker_network_info:
+    name: "{{ tg_network }}"
+  register: tg_existing_network
+
+- name: Create dedicated Docker network
+  community.docker.docker_network:
+    name: "{{ tg_network }}"
+    driver: bridge
+    labels: "{{ (tg_existing_network.network.Labels | default({}, true)) if tg_existing_network.exists else {'io.megatg.managed': 'true'} }}"
+    ipam_config:
+      - subnet: "{{ tg_subnet }}"
+        gateway: "{{ tg_gateway }}"
+    driver_options:
+      com.docker.network.bridge.name: "{{ tg_bridge }}"

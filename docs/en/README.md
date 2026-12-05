@@ -102,7 +102,19 @@ that group's vars. Keep it outside the public repository. inventory-path, .hooks
 | `tg_mtproxy_volume` | Official MTProxy data volume; default megatg-mtproxy-data |
 | `tg_unattended_upgrades` | Set explicitly; true enables periodic unattended updates |
 
-If the MTG FakeTLS domain resolves to the proxy itself, set `tg_mtg_fronting_host` to prevent ordinary TLS from looping back to the public listener. For a node without an HTTPS cover site, use `127.0.0.1`. Port 443 is unused inside the container and MTG listens on 3128.
+### FakeTLS and ordinary HTTPS
+
+**Recommended mode: a site with a trusted certificate.** For an MTG or official MTProxy backend running `tg_mode: faketls`, set one inventory option:
+
+```yaml
+tg_faketls_site: true
+```
+
+Use a domain you control for `tg_domain`. Its public A/AAAA records must point to this host. Caddy needs public TCP port 80 for HTTP-01 issuance and renewal. The proxy keeps its public port. Telegram clients with a valid secret get MTProto, while browsers using the same SNI get a static site and a valid certificate. Existing links continue working when the domain and secret stay the same. Through a jump, the certificate covers the backend SNI (`tg_domain`). The public address in `tg_endpoint` can differ.
+
+The role publishes the Caddy container's port 80 and reserves the last usable IPv4 address in `tg_subnet` for internal HTTPS. This address must be free. The site is generated once and ACME data persists in the `megatg-caddy-data` Docker volume. The role verifies Caddy's certificate and page before switching the proxy. Run `verify` to check both HTTPS and Telegram through the public port.
+
+**Previous mode** is the default and applies with `tg_faketls_site: false`. MTG uses `tg_mtg_fronting_host` for ordinary TLS. Official MTProxy uses `tg_mtproxy_fronting_ip`. Without an override the destination is the FakeTLS domain. Set a separate destination if the domain resolves to the proxy itself to avoid a loop. For MTG without a site, `127.0.0.1` closes ordinary TLS because its container has no listener on port 443. Official MTProxy listens on port 443 itself. Turning the site off restores the previous destination and removes the Caddy container and its public port 80. The site and certificate data are retained.
 
 Set tg_engine, tg_mode, tg_egress, tg_port, and tg_container_name explicitly: standalone
 verify/configs do not load role defaults. FakeTLS requires an ASCII/IDNA hostname.

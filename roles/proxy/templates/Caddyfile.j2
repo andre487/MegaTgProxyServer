@@ -1,0 +1,13 @@
+{
+    auto_https disable_redirects
+}
+
+{{ tg_domain }} {
+    tls {
+        issuer acme {
+            disable_tlsalpn_challenge
+        }
+    }
+    root * /srv
+    file_server
+}
