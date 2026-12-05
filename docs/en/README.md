@@ -94,7 +94,7 @@ that group's vars. Keep it outside the public repository. inventory-path, .hooks
 | `tg_secret` | Vault-encrypted 32-hex-character key; required |
 | `tg_domain` | FakeTLS SNI hostname; keep the existing value when importing MTG |
 | `tg_egress` | `direct` or `ssh` (both engines) |
-| `tg_image` | MTG defaults to nineseconds/mtg:2.2.8; official MTProxy is built locally as `megatg/mtproxy:<commit>-minimal` |
+| `tg_image` | MTG defaults to nineseconds/mtg:2.3.0; official MTProxy is built locally as `megatg/mtproxy:<commit>-minimal` |
 | `tg_container_name` | Set explicitly: mtg-proxy or mtproto-proxy; verify also uses it |
 | `tg_publish_ipv6` | Publish the proxy on IPv6 as well as IPv4; false by default |
 | `tg_mtg_template` | MTG template name: mtg.toml.j2 by default, or mtg-tuned.toml.j2 for the tuning profile |

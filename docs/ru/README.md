@@ -95,7 +95,7 @@ export ANSIBLE_VAULT_PASSWORD_FILE="$HOME/.config/mega-tg-proxy/vault-password"
 | `tg_secret` | Обязательный Vault-ключ: 32 hex-символа |
 | `tg_domain` | SNI-домен FakeTLS; при импорте сохраняется исходный |
 | `tg_egress` | direct или ssh (оба движка) |
-| `tg_image` | Для MTG по умолчанию nineseconds/mtg:2.2.8, для MTProxy megatg/mtproxy:<commit>-minimal |
+| `tg_image` | Для MTG по умолчанию nineseconds/mtg:2.3.0, для MTProxy megatg/mtproxy:<commit>-minimal |
 | `tg_container_name` | Задайте явно mtg-proxy или mtproto-proxy; используется и в verify |
 | `tg_publish_ipv6` | Дополнительно публиковать прокси на IPv6; по умолчанию false |
 | `tg_mtg_template` | Имя шаблона MTG; по умолчанию mtg.toml.j2, профиль с тюнингом — mtg-tuned.toml.j2 |
