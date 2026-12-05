@@ -1,7 +1,8 @@
 import json
-from pathlib import Path
 import tomllib
 import unittest
+from pathlib import Path
+
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from ruamel.yaml import YAML
 
@@ -29,6 +30,15 @@ class ConfigTemplatesTest(unittest.TestCase):
                         self.assertEqual(config['network']['timeout']['idle'], '1m')
                         self.assertTrue(config['defense']['anti-replay']['enabled'])
                         self.assertTrue(config['defense']['blocklist']['enabled'])
+
+    def test_mtg_fronting_destination(self):
+        env = Environment(loader=FileSystemLoader(ROOT/'roles/proxy/templates'), undefined=StrictUndefined)
+        env.filters['to_json'] = json.dumps
+        for template in ['mtg.toml.j2', 'mtg-tuned.toml.j2']:
+            with self.subTest(template=template):
+                rendered = env.get_template(template).render(
+                    tg_egress='direct', tg_secret_full='test', tg_mtg_fronting_host='127.0.0.1')
+                self.assertEqual(tomllib.loads(rendered)['domain-fronting']['host'], '127.0.0.1')
 
     def test_file_configuration_is_not_declared_in_tasks_or_defaults(self):
         yaml = YAML(typ='safe')

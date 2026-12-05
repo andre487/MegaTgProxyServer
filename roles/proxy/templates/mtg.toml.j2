@@ -1,5 +1,9 @@
 secret = {{ tg_secret_full | to_json }}
 bind-to = "0.0.0.0:3128"
+{% if tg_mtg_fronting_host is defined %}
+[domain-fronting]
+host = {{ tg_mtg_fronting_host | to_json }}
+{% endif %}
 [network]
 proxies = {{ (['socks5://' ~ tg_gateway ~ ':' ~ tg_ssh_socks_port|string] if tg_egress == 'ssh' else []) | to_json }}
 [stats.prometheus]

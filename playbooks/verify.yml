@@ -46,9 +46,11 @@
           - ansible_facts.services[item].status == 'enabled'
       loop: "{{ ['haproxy.service'] + (tg_jump_tunnels | map(attribute='name') | map('regex_replace', '^(.*)$', 'megatg-tunnel-\\1.service') | list) }}"
       when: tg_node_role | default('proxy') == 'jump'
-    - name: Verify public SNI route through jump
-      ansible.builtin.command:
-        argv: [curl, --fail, --silent, --show-error, --max-time, '20', --connect-to, "{{ tg_jump_domain }}:443:127.0.0.1:{{ tg_port }}", "https://{{ tg_jump_domain }}/"]
-      changed_when: false
-      no_log: true
+    - name: Verify public FakeTLS route through jump
+      ansible.builtin.include_tasks: probe-jump.yml
+      vars:
+        probe_python: "{{ ansible_playbook_python }}"
+        probe_address: "{{ route.endpoint | default(tg_endpoint | default(ansible_host)) }}"
+        probe_port: "{{ tg_port }}"
+        probe_delegate: localhost
       when: tg_node_role | default('proxy') == 'jump'

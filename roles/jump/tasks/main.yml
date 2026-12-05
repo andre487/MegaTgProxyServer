@@ -22,7 +22,7 @@
 
 - name: Install TCP router
   ansible.builtin.apt:
-    name: [haproxy, openssh-client]
+    name: [haproxy, openssh-client, python3-cryptography]
     state: present
 
 - name: Create tunnel service user
@@ -84,11 +84,12 @@
   when: not ansible_check_mode
 
 - name: Verify FakeTLS backend path before switching traffic
-  ansible.builtin.command:
-    argv: [curl, --fail, --silent, --show-error, --max-time, '20', --connect-to, "{{ tg_jump_domain }}:443:127.0.0.1:{{ (tg_jump_tunnels | selectattr('name', 'equalto', 'faketls') | first).local_port }}", "https://{{ tg_jump_domain }}/"]
-  changed_when: false
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/probe-jump.yml"
+  vars:
+    probe_python: /usr/bin/python3
+    probe_address: 127.0.0.1
+    probe_port: "{{ route.local_port }}"
   when: not ansible_check_mode
-  no_log: true
 
 - name: Validate and install routing configuration
   ansible.builtin.template:

@@ -4,18 +4,15 @@ import hashlib
 import hmac
 import json
 import os
-from pathlib import Path
 import secrets
 import socket
 import struct
 import subprocess
 import sys
 import time
+from pathlib import Path
 
-from ansible.parsing.vault import VaultLib, VaultSecret
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def u16(value):
@@ -100,18 +97,32 @@ def probe(address, port, domain, key, modern):
     print(f'{address}:{port}: {"modern ML-KEM/GREASE" if modern else "legacy"} ClientHello ({len(hello)} bytes), FakeTLS and MTProto OK')
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('host', help='Backend inventory name containing the FakeTLS secret')
-    parser.add_argument('address', help='Public address to test, directly or through jump')
-    parser.add_argument('--inventory', type=Path)
-    args = parser.parse_args()
-    args.inventory = args.inventory or Path((ROOT/'inventory-path').read_text().strip() if (ROOT/'inventory-path').exists() else 'inventory.yml')
-    inventory = json.loads(subprocess.check_output([sys.executable, '-m', 'ansible.cli.inventory', '-i', str(args.inventory.expanduser()), '--list'], cwd=ROOT))
-    host = inventory['_meta']['hostvars'][args.host]
+def inventory_target(name, inventory_path):
+    from ansible.parsing import vault
+
+    root = Path(__file__).resolve().parents[1]
+    if inventory_path is None:
+        pointer = root / 'inventory-path'
+        inventory_path = Path(pointer.read_text().strip()) if pointer.exists() else root / 'inventory.yml'
+    inventory = json.loads(subprocess.check_output([sys.executable, '-m', 'ansible.cli.inventory', '-i', str(inventory_path.expanduser()), '--list'], cwd=root))
+    host = inventory['_meta']['hostvars'][name]
     secret = host['tg_secret']
     if isinstance(secret, dict):
         password = Path(os.environ['ANSIBLE_VAULT_PASSWORD_FILE']).expanduser().read_bytes().strip()
-        secret = VaultLib([('default', VaultSecret(password))]).decrypt(secret['__ansible_vault']).decode()
+        secret = vault.VaultLib([('default', vault.VaultSecret(password))]).decrypt(secret['__ansible_vault']).decode()
+    return int(host['tg_port']), host['tg_domain'], bytes.fromhex(secret)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('host', help='Backend inventory name, or FakeTLS domain with --secret-stdin')
+    parser.add_argument('address', help='Address to test')
+    parser.add_argument('--inventory', type=Path)
+    parser.add_argument('--secret-stdin', type=int, metavar='PORT', help='Read the raw hex secret from stdin and probe PORT')
+    args = parser.parse_args()
+    if args.secret_stdin is None:
+        port, domain, key = inventory_target(args.host, args.inventory)
+    else:
+        port, domain, key = args.secret_stdin, args.host, bytes.fromhex(sys.stdin.read())
     for modern in [False, True]:
-        probe(args.address, int(host['tg_port']), host['tg_domain'], bytes.fromhex(secret), modern)
+        probe(args.address, port, domain, key, modern)

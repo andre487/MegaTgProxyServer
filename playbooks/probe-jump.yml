@@ -1,0 +1,19 @@
+---
+- name: Check FakeTLS handshake and Telegram resPQ
+  ansible.builtin.command:
+    argv:
+      - "{{ probe_python }}"
+      - -E
+      - -c
+      - "{{ lookup('file', playbook_dir + '/../tools/probe_mtproxy_tls.py') }}"
+      - "{{ route.sni | default(tg_jump_domain) }}"
+      - "{{ probe_address }}"
+      - --secret-stdin
+      - "{{ probe_port | string }}"
+    stdin: "{{ hostvars[route.inventory_host].tg_secret }}"
+  vars:
+    route: "{{ tg_jump_tunnels | selectattr('name', 'equalto', 'faketls') | first }}"
+  delegate_to: "{{ probe_delegate | default(inventory_hostname) }}"
+  become: false
+  changed_when: false
+  no_log: true
