@@ -1,6 +1,5 @@
 tg_engine: mtg
 tg_mode: faketls
-tg_faketls_site: false
 tg_domain: www.example.com
 tg_port: 443
 tg_egress: direct

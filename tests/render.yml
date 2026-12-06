@@ -116,3 +116,96 @@
         that:
           - links | length == 1
           - "links[0].url == 'tg://proxy?server=proxy.example.com&port=443&secret=ee0123456789abcdef0123456789abcdef6578616d706c652e636f6d'"
+
+    - name: Check HTTPS and classic routes share the original public entry point
+      vars:
+        tg_port: 443
+        tg_site_active: true
+        tg_site_hostname: classic.example.org
+        tg_site_names: [first.example.org, classic.example.org]
+        tg_site_address: {stdout: 172.30.44.254}
+        tg_container_name: mtproto-proxy
+        tg_jump_domain: tls.example.org
+        tg_jump_tunnels:
+          - {name: faketls, local_port: 14443}
+          - {name: classic, local_port: 24443}
+        jump: "{{ lookup('template', '../roles/jump/templates/haproxy.cfg.j2') }}"
+        direct: "{{ lookup('template', '../roles/proxy/templates/classic-router.cfg.j2') }}"
+      ansible.builtin.assert:
+        that:
+          - "'acl site_sni req.ssl_sni -i first.example.org classic.example.org' in jump"
+          - "'content reject if tls_hello !known_sni !site_sni' in jump"
+          - "'use_backend faketls' in jump and 'default_backend classic' in jump"
+          - "'server site 172.30.44.254:443' in jump and 'server site 172.30.44.254:443' in direct"
+          - "'req.ssl_sni -i classic.example.org' in direct and 'default_backend classic' in direct"
+
+    - name: Load site option defaults used by apply and verify
+      ansible.builtin.include_vars: ../playbooks/site-options.yml
+
+    - name: Keep existing FakeTLS inventories enabled
+      vars:
+        tg_faketls_site: true
+        tg_domain: tls.example.org
+        tg_mode: faketls
+      ansible.builtin.assert:
+        that:
+          - tg_site_active and not tg_classic_site
+          - tg_site_hostname == tg_domain
+
+    - name: Let the new flag disable the legacy option
+      vars:
+        tg_https_site: false
+        tg_faketls_site: true
+      ansible.builtin.assert:
+        that: not tg_site_active
+
+    - name: Use the classic jump endpoint without changing the backend secret
+      vars:
+        tg_https_site: true
+        tg_node_role: jump
+        tg_jump_tunnels: [{name: faketls, endpoint: first.example.org}, {name: classic, endpoint: classic.example.org}, {name: extra, endpoint: extra.example.org}]
+      ansible.builtin.assert:
+        that:
+          - tg_site_active and not tg_classic_site
+          - tg_site_hostname == 'classic.example.org'
+          - tg_site_names == ['first.example.org', 'classic.example.org', 'extra.example.org']
+          - "'first.example.org, classic.example.org, extra.example.org {' in lookup('template', '../roles/proxy/templates/Caddyfile.j2')"
+
+    - name: Keep an IP-based classic link and use a separate certificate name
+      vars:
+        tg_https_site: true
+        tg_mode: classic
+        tg_endpoint: 192.0.2.1
+        tg_site_domain: site.example.org
+      ansible.builtin.assert:
+        that:
+          - tg_site_active and tg_classic_site
+          - tg_site_hostname == tg_site_domain and tg_site_endpoint == tg_endpoint
+
+    - name: Include jump defaults and extra site alias once, excluding IP endpoints
+      vars:
+        tg_node_role: jump
+        tg_site_domain: extra.example.org
+        tg_endpoints: [first.example.org, second.example.org]
+        tg_jump_tunnels:
+          - {name: faketls}
+          - {name: classic, endpoint: 192.0.2.1}
+          - {name: duplicate, endpoint: FIRST.example.org}
+      ansible.builtin.assert:
+        that: tg_site_names == ['first.example.org', 'second.example.org', 'extra.example.org']
+
+    - name: Serve the classic site by IP for TLS clients without SNI
+      vars:
+        tg_https_site: true
+        tg_site_ip_certificate: true
+        tg_mode: classic
+        tg_endpoint: 192.0.2.1
+        tg_site_domain: site.example.org
+        tg_container_name: mtproto-proxy
+        tg_site_address: {stdout: 172.30.44.254}
+      ansible.builtin.assert:
+        that:
+          - tg_site_cert_names == [tg_site_domain, tg_endpoint]
+          - "'default_sni 192.0.2.1' in lookup('template', '../roles/proxy/templates/Caddyfile.j2')"
+          - "'profile shortlived' in lookup('template', '../roles/proxy/templates/Caddyfile.j2')"
+          - "'!{ req.ssl_sni -m found }' in lookup('template', '../roles/proxy/templates/classic-router.cfg.j2')"

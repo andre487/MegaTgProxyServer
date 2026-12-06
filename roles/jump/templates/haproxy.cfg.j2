@@ -19,14 +19,26 @@ frontend telegram
     acl tls_hello req.ssl_hello_type 1
     acl known_sni req.ssl_sni -i{% for route in tg_jump_tunnels if route.name != 'classic' %} {{ route.sni | default(tg_jump_domain) }}{% endfor %}
 
+{% if tg_site_active | default(false) %}
+    acl site_sni req.ssl_sni -i {{ tg_site_names | join(' ') }}
+    tcp-request content reject if tls_hello !known_sni !site_sni
+{% else %}
     tcp-request content reject if tls_hello !known_sni
+{% endif %}
     tcp-request content accept if tls_hello
 {% for route in tg_jump_tunnels if route.name != 'classic' %}
     use_backend {{ route.name }} if { req.ssl_sni -i {{ route.sni | default(tg_jump_domain) }} }
 {% endfor %}
+{% if tg_site_active | default(false) %}
+    use_backend megatg-site if site_sni
+{% endif %}
     default_backend classic
 
 {% for item in tg_jump_tunnels %}
 backend {{ item.name }}
     server proxy 127.0.0.1:{{ item.local_port }}
 {% endfor %}
+{% if tg_site_active | default(false) %}
+backend megatg-site
+    server site {{ tg_site_address.stdout }}:443
+{% endif %}

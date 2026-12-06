@@ -3,6 +3,7 @@
   hosts: tg_proxies
   become: true
   gather_facts: false
+  vars_files: [site-options.yml]
   tasks:
     - name: Read container state
       community.docker.docker_container_info:
@@ -22,21 +23,25 @@
       delegate_to: localhost
       become: false
     - name: Verify public site and Telegram on the same port
-      when: tg_node_role | default('proxy') == 'proxy' and tg_faketls_site | default(false) | bool
+      when: tg_site_active
       delegate_to: localhost
       become: false
       block:
         - name: Verify the site certificate and static page
+          loop: "{{ tg_site_cert_names }}"
           ansible.builtin.command:
-            argv: [curl, --noproxy, '*', --fail, --silent, --show-error, --max-time, '15', --connect-to, "{{ tg_domain }}:443:{{ tg_endpoint | default(ansible_host) }}:{{ tg_port }}", "https://{{ tg_domain }}/"]
+            argv: [curl, --noproxy, '*', --fail, --silent, --show-error, --max-time, '15', --connect-to, "{{ item }}:443:{{ item if tg_node_role | default('proxy') == 'jump' else tg_site_endpoint }}:{{ tg_port }}", "https://{{ item }}/"]
           register: tg_public_site
           changed_when: false
           failed_when: tg_public_site.rc != 0 or 'art.svg' not in tg_public_site.stdout
 
-        - name: Verify Telegram through the public FakeTLS endpoint
+        - name: Verify Telegram with the existing secret and transport
+          vars:
+            jump: "{{ tg_node_role | default('proxy') == 'jump' }}"
+            classic: "{{ jump or tg_mode == 'classic' }}"
           ansible.builtin.command:
-            argv: ["{{ ansible_playbook_python }}", -E, "{{ playbook_dir }}/../tools/probe_mtproxy_tls.py", "{{ tg_domain }}", "{{ tg_endpoint | default(ansible_host) }}", --secret-stdin, "{{ tg_port | string }}"]
-            stdin: "{{ tg_secret }}"
+            argv: "{{ [ansible_playbook_python, '-E', playbook_dir + '/../tools/probe_mtproxy_tls.py', tg_site_hostname, tg_site_endpoint, '--secret-stdin', tg_port | string] + (['--classic'] if classic else []) }}"
+            stdin: "{{ hostvars[tg_classic_route.inventory_host].tg_secret if jump else tg_secret }}"
           changed_when: false
           no_log: true
 

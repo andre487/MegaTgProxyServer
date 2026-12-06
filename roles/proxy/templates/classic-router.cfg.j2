@@ -1,0 +1,26 @@
+defaults
+    mode tcp
+    timeout connect 10s
+    timeout client 1h
+    timeout server 1h
+
+resolvers docker
+    nameserver dns 127.0.0.11:53
+
+frontend telegram
+    bind :8443
+    tcp-request inspect-delay 3s
+    tcp-request content accept if { req.ssl_hello_type 1 }
+    tcp-request content accept if { req.len ge 64 } !{ req.payload(0,1) -m bin 16 }
+    use_backend site if { req.ssl_hello_type 1 } { req.ssl_sni -i {{ tg_site_hostname }} }
+{% if tg_site_ip_certificate | default(false) | bool %}
+    use_backend site if { req.ssl_hello_type 1 } !{ req.ssl_sni -m found }
+    use_backend site if { req.ssl_hello_type 1 } { req.ssl_sni -i {{ tg_site_endpoint }} }
+{% endif %}
+    default_backend classic
+
+backend classic
+    server proxy {{ tg_container_name }}:443 resolvers docker resolve-prefer ipv4 init-addr libc,none
+
+backend site
+    server site {{ tg_site_address.stdout }}:443

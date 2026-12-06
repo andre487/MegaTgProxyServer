@@ -1,8 +1,11 @@
 {
     auto_https disable_redirects
+{% if tg_site_ip_certificate | default(false) | bool %}
+    default_sni {{ tg_site_endpoint }}
+{% endif %}
 }
 
-{{ tg_domain }} {
+{{ tg_site_names | join(', ') }} {
     tls {
         issuer acme {
             disable_tlsalpn_challenge
@@ -11,3 +14,16 @@
     root * /srv
     file_server
 }
+{% if tg_site_ip_certificate | default(false) | bool %}
+
+https://{{ tg_site_endpoint }} {
+    tls {
+        issuer acme {
+            profile shortlived
+            disable_tlsalpn_challenge
+        }
+    }
+    root * /srv
+    file_server
+}
+{% endif %}

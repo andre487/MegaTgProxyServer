@@ -102,19 +102,41 @@ that group's vars. Keep it outside the public repository. inventory-path, .hooks
 | `tg_mtproxy_volume` | Official MTProxy data volume; default megatg-mtproxy-data |
 | `tg_unattended_upgrades` | Set explicitly; true enables periodic unattended updates |
 
-### FakeTLS and ordinary HTTPS
+### HTTPS sites for FakeTLS and classic
 
-**Recommended mode: a site with a trusted certificate.** For an MTG or official MTProxy backend running `tg_mode: faketls`, set one inventory option:
+The recommended mode serves a site with a trusted certificate. Enable it in the inventory:
 
 ```yaml
-tg_faketls_site: true
+tg_https_site: true
 ```
 
-Use a domain you control for `tg_domain`. Its public A/AAAA records must point to this host. Caddy needs public TCP port 80 for HTTP-01 issuance and renewal. The proxy keeps its public port. Telegram clients with a valid secret get MTProto, while browsers using the same SNI get a static site and a valid certificate. Existing links continue working when the domain and secret stay the same. Through a jump, the certificate covers the backend SNI (`tg_domain`). The public address in `tg_endpoint` can differ.
+- **FakeTLS (MTG or MTProxy).** Caddy obtains a certificate for `tg_domain`. The proxy forwards ordinary TLS to Caddy. Access through a jump uses the backend SNI.
+- **Classic MTProxy.** HAProxy owns the existing public port, sending HTTPS for the site name to Caddy and classic traffic to MTProxy on the private Docker network. The site name defaults to `tg_endpoint` or `ansible_host`. For an IP-based link, set `tg_site_domain: proxy.example.org` and open the site by that DNS name. Telegram keeps its existing IP, port and secret. Enabling or disabling the site on a standalone classic node recreates MTProxy to transfer the public port and interrupts existing connections.
+- **Sites on a jump.** With `tg_https_site` enabled, Caddy serves the same static page and obtains certificates for all public DNS endpoints in `tg_jump_tunnels`. Routes without an explicit endpoint use the client-link defaults. Add a route and run `apply` to include its name. IP addresses are skipped; `tg_site_domain` can supply an additional DNS name. Site names must differ from FakeTLS routing SNI names.
+
+The site's public A/AAAA records must point to the Caddy host. Public TCP port 80 is required for HTTP-01 issuance and renewal. Existing classic links remain valid. Older inventories may continue using `tg_faketls_site`; `tg_https_site` takes precedence.
+
+For a classic node with a DNS name in its Telegram link, enable the site in the host entry:
+
+```yaml
+tg_endpoint: proxy.example.org
+tg_https_site: true
+```
+
+If clients connect by IPv4, keep that address in `tg_endpoint`. This host fragment serves the site by both name and IP. Substitute your public IPv4 and a DNS name that resolves to it:
+
+```yaml
+tg_endpoint: 203.0.113.10
+tg_https_site: true
+tg_site_domain: proxy.example.org
+tg_site_ip_certificate: true
+```
+
+For a DNS-only site, omit `tg_site_ip_certificate` (default `false`). When enabled, Caddy obtains a separate short-lived Let’s Encrypt certificate for the IP and serves it to clients without SNI. Automatic renewal uses port 80.
 
 The role publishes the Caddy container's port 80 and reserves the last usable IPv4 address in `tg_subnet` for internal HTTPS. This address must be free. The site is generated once and ACME data persists in the `megatg-caddy-data` Docker volume. The role verifies Caddy's certificate and page before switching the proxy. Run `verify` to check both HTTPS and Telegram through the public port.
 
-**Previous mode** is the default and applies with `tg_faketls_site: false`. MTG uses `tg_mtg_fronting_host` for ordinary TLS. Official MTProxy uses `tg_mtproxy_fronting_ip`. Without an override the destination is the FakeTLS domain. Set a separate destination if the domain resolves to the proxy itself to avoid a loop. For MTG without a site, `127.0.0.1` closes ordinary TLS because its container has no listener on port 443. Official MTProxy listens on port 443 itself. Turning the site off restores the previous destination and removes the Caddy container and its public port 80. The site and certificate data are retained.
+**Previous mode** is the default and applies with `tg_https_site: false`. MTG uses `tg_mtg_fronting_host` for ordinary TLS. Official MTProxy uses `tg_mtproxy_fronting_ip`. Without an override the destination is the FakeTLS domain. Set a separate destination if the domain resolves to the proxy itself to avoid a loop. For MTG without a site, `127.0.0.1` closes ordinary TLS because its container has no listener on port 443. Official MTProxy listens on port 443 itself. Turning the site off restores the previous destination and removes the Caddy container and its public port 80. The site and certificate data are retained.
 
 Set tg_engine, tg_mode, tg_egress, tg_port, and tg_container_name explicitly: standalone
 verify/configs do not load role defaults. FakeTLS requires an ASCII/IDNA hostname.
@@ -203,9 +225,7 @@ cp examples/post-config-change .hooks/post-config-change
 chmod 700 .hooks/post-config-change
 ```
 
-The example calls px-manager/tools/deploy.sh (override checkout with PX_MANAGER_REPO),
-passing TG inventory through MEGAPROXY_INVENTORY. It requires px-manager support for
-this format; until that support is installed, use --no-hooks. Local hooks stay out of Git.
+The hook runs `px-manager/tools/deploy.sh` from `~/MyProjects/px-manager`. Set `PX_MANAGER_REPO` to use another checkout. On `post-config-change`, px-manager updates only `/srv/px_manager/data/tg-proxies.txt`. For a limited apply, it exports links from the full inventory to preserve all other entries.
 
 ## Operations
 
