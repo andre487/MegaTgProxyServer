@@ -2,6 +2,7 @@
 - name: Configure Telegram proxy servers
   hosts: tg_proxies
   become: true
+  vars_files: [site-options.yml]
   pre_tasks:
     - name: Validate configuration before changing servers
       ansible.builtin.assert:
@@ -12,7 +13,6 @@
           - tg_mode in ['classic', 'faketls']
           - tg_engine != 'mtg' or tg_mode == 'faketls'
           - tg_mode != 'faketls' or tg_domain is match('^[a-zA-Z0-9.-]+$')
-          - not (tg_faketls_site | default(false) | bool) or (tg_mode == 'faketls' and tg_port | int != 80)
           - tg_egress in ['direct', 'ssh']
           - (tg_port | int) > 0 and (tg_port | int) < 65536
       when: tg_node_role | default('proxy') == 'proxy'

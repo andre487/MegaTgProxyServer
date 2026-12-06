@@ -91,6 +91,24 @@
     probe_port: "{{ route.local_port }}"
   when: not ansible_check_mode
 
+- name: Prepare the HTTPS site for the jump endpoints
+  when: tg_site_active
+  block:
+    - name: Require site names to be distinct from FakeTLS routing names
+      ansible.builtin.assert:
+        that: item | lower not in (tg_jump_tunnels | rejectattr('name', 'equalto', 'classic') | map(attribute='sni', default=tg_jump_domain) | map('lower') | list)
+      loop: "{{ tg_site_names }}"
+
+    - name: Prepare site bridge
+      ansible.builtin.include_role:
+        name: proxy
+        tasks_from: network.yml
+
+    - name: Prepare site and certificate
+      ansible.builtin.include_role:
+        name: proxy
+        tasks_from: site.yml
+
 - name: Validate and install routing configuration
   ansible.builtin.template:
     src: haproxy.cfg.j2
@@ -106,9 +124,21 @@
   register: tg_jump_previous
   no_log: true
 
+- name: Inspect previous standalone classic router
+  community.docker.docker_container_info:
+    name: megatg-classic-router
+  register: tg_old_classic_router
+
 - name: Switch public listener with rollback
   when: not ansible_check_mode
   block:
+    - name: Release the previous classic router listener
+      community.docker.docker_container:
+        name: megatg-classic-router
+        state: stopped
+        restart_policy: 'no'
+      when: tg_old_classic_router.exists and (tg_old_classic_router.container.Config.Labels | default({}, true)).get('io.megatg.classic-router') == 'true'
+
     - name: Stop previous proxy to release public port
       community.docker.docker_container:
         name: "{{ tg_container_name }}"
@@ -146,6 +176,25 @@
         state: started
         restart_policy: unless-stopped
       when: tg_jump_previous.exists
+    - name: Restore the previous classic router
+      community.docker.docker_container:
+        name: megatg-classic-router
+        state: started
+        restart_policy: unless-stopped
+      when: tg_old_classic_router.exists and tg_old_classic_router.container.State.Running and (tg_old_classic_router.container.Config.Labels | default({}, true)).get('io.megatg.classic-router') == 'true'
+
     - name: Report unsuccessful cutover
       ansible.builtin.fail:
         msg: Router update failed; previous configuration restored
+
+- name: Retire the stopped standalone router after a successful switch
+  community.docker.docker_container:
+    name: megatg-classic-router
+    state: absent
+  when: not ansible_check_mode and tg_old_classic_router.exists and (tg_old_classic_router.container.Config.Labels | default({}, true)).get('io.megatg.classic-router') == 'true'
+
+- name: Retire the jump site after updating HAProxy
+  ansible.builtin.include_role:
+    name: proxy
+    tasks_from: remove-site.yml
+  when: not tg_site_active

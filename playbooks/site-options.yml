@@ -1,0 +1,21 @@
+---
+tg_site_active: "{{ tg_https_site | default(tg_faketls_site | default(false)) | bool }}"
+tg_classic_route: "{{ tg_jump_tunnels | selectattr('name', 'equalto', 'classic') | first }}"
+tg_site_endpoint: "{{ tg_classic_route.endpoint | default(tg_endpoint | default(ansible_host)) if tg_node_role | default('proxy') == 'jump' else tg_endpoint | default(ansible_host) }}"
+tg_site_hostname: "{{ tg_domain if tg_node_role | default('proxy') == 'proxy' and tg_mode == 'faketls' else tg_site_domain | default(tg_site_endpoint) }}"
+tg_classic_site: "{{ tg_site_active and tg_node_role | default('proxy') == 'proxy' and tg_mode == 'classic' }}"
+tg_site_names: >-
+  {%- if tg_node_role | default('proxy') == 'jump' -%}
+  {%- set names = namespace(values=[]) -%}
+  {%- for route in tg_jump_tunnels -%}
+  {%- for endpoint in ([route.endpoint] if route.endpoint is defined else tg_endpoints | default([tg_endpoint | default(ansible_host)])) -%}
+  {%- if ':' not in endpoint and not (endpoint is match('^[0-9.]+$')) -%}
+  {%- set names.values = names.values + [endpoint | lower] -%}
+  {%- endif -%}
+  {%- endfor -%}
+  {%- endfor -%}
+  {{ (names.values + ([tg_site_domain | lower] if tg_site_domain is defined else [])) | unique | list }}
+  {%- else -%}
+  {{ [tg_site_hostname] }}
+  {%- endif -%}
+tg_site_cert_names: "{{ tg_site_names + ([tg_site_endpoint] if tg_site_ip_certificate | default(false) | bool else []) }}"

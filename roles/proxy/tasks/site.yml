@@ -1,4 +1,31 @@
 ---
+- name: Require a DNS name for the public site
+  ansible.builtin.assert:
+    that: tg_site_names | length > 0
+    fail_msg: Set tg_site_domain for an IP-only jump.
+
+- name: Validate HTTPS site address and HTTP challenge port
+  loop: "{{ tg_site_names }}"
+  ansible.builtin.assert:
+    that:
+      - tg_port | int != 80
+      - not (tg_site_ip_certificate | default(false) | bool) or tg_classic_site
+      - item is match('^(?=.{1,253}$)(?![0-9.]+$)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z][a-zA-Z0-9-]*$')
+      - not tg_classic_site or tg_container_name is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
+    fail_msg: Set tg_site_domain to a public DNS name for a classic endpoint addressed by IP.
+
+- name: Require a public IPv4 classic endpoint for an IP certificate
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -c, 'import ipaddress, sys; sys.exit(not ipaddress.IPv4Address(sys.argv[1]).is_global)', "{{ tg_site_endpoint }}"]
+  when: tg_site_ip_certificate | default(false) | bool
+  check_mode: false
+  changed_when: false
+
+- name: Inspect existing site container
+  community.docker.docker_container_info:
+    name: megatg-caddy
+  register: tg_previous_site
+
 - name: Require an available or project-managed Caddy container name
   ansible.builtin.assert:
     that: not tg_previous_site.exists or (tg_previous_site.container.Config.Labels | default({}, true)).get('io.megatg.site') == 'true'
@@ -14,6 +41,7 @@
   ansible.builtin.set_fact:
     tg_mtg_fronting_host: "{{ tg_site_address.stdout }}"
     tg_mtproxy_fronting_ip: "{{ tg_site_address.stdout }}"
+  when: tg_node_role | default('proxy') == 'proxy' and tg_mode == 'faketls'
 
 - name: Create site directory
   ansible.builtin.file:
@@ -56,7 +84,8 @@
 
 - name: Wait for a trusted certificate and the site before switching traffic
   ansible.builtin.command:
-    argv: [curl, --noproxy, '*', --fail, --silent, --show-error, --max-time, '5', --connect-to, "{{ tg_domain }}:443:{{ tg_site_address.stdout }}:443", "https://{{ tg_domain }}/"]
+    argv: [curl, --noproxy, '*', --fail, --silent, --show-error, --max-time, '5', --connect-to, "{{ item }}:443:{{ tg_site_address.stdout }}:443", "https://{{ item }}/"]
+  loop: "{{ tg_site_cert_names }}"
   register: tg_site_response
   until: tg_site_response.rc == 0 and 'art.svg' in tg_site_response.stdout
   retries: 36

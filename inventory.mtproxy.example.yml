@@ -14,6 +14,12 @@ all:
           tg_endpoint: tg.example.com
           tg_engine: mtproxy
           tg_mode: classic
+          # Optional HTTPS site on tg_endpoint. Point its DNS at this host and open TCP 80.
+          # tg_https_site: true
+          # For an existing IP-based link, keep tg_endpoint set to your public IPv4.
+          # Set the DNS name below and uncomment the last line to serve HTTPS by IP too.
+          # tg_site_domain: tg.example.com
+          # tg_site_ip_certificate: true
           tg_egress: direct
           tg_container_name: mtproto-proxy
           tg_secret: REPLACE_WITH_VAULT_ENCRYPTED_32_HEX_KEY

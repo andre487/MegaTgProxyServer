@@ -1,0 +1,26 @@
+---
+- name: Run Telegram proxy
+  community.docker.docker_container:
+    name: "{{ tg_container_name }}"
+    image: "{{ tg_image }}"
+    pull: missing
+    state: started
+    restart_policy: unless-stopped
+    recreate: "{{ (tg_config.changed | default(false)) or (tg_protocol_key.changed | default(false)) or (tg_backend_config.changed | default(false)) or (tg_mtproxy_start.changed | default(false)) }}"
+    command: "{{ ['run', '/config.toml'] if tg_engine == 'mtg' else ['/bin/sh', '/megatg-start.sh'] }}"
+    etc_hosts: "{{ {tg_domain: tg_mtproxy_fronting_ip} if tg_engine == 'mtproxy' and tg_mode == 'faketls' and tg_mtproxy_fronting_ip is defined else {} }}"
+    network_mode: "{{ tg_network if tg_egress == 'ssh' or tg_site_active else 'bridge' }}"
+    sysctls: "{{ {'net.ipv6.conf.all.disable_ipv6': '1'} if tg_engine == 'mtproxy' and tg_egress == 'ssh' else {} }}"
+    comparisons:
+      published_ports: strict
+    published_ports: "{{ [] if tg_classic_site else ['0.0.0.0:' ~ tg_port|string ~ ':' ~ ('3128' if tg_engine == 'mtg' else '443') ~ '/tcp'] + (['[::]:' ~ tg_port|string ~ ':' ~ ('3128' if tg_engine == 'mtg' else '443') ~ '/tcp'] if tg_publish_ipv6 else []) + (['127.0.0.1:3129:3129/tcp'] if tg_engine == 'mtg' else []) }}"
+    volumes: "{{ ['/etc/megatg/mtg.toml:/config.toml:ro'] if tg_engine == 'mtg' else [tg_mtproxy_volume ~ ':/data', '/etc/megatg/telegram-secret:/etc/telegram/hello-explorers-how-are-you-doing:ro'] + ['/etc/megatg/mtproxy-start.sh:/megatg-start.sh:ro', '/etc/megatg/backend.conf:/etc/telegram/backend.conf:ro'] }}"
+    env: "{{ ({'WORKERS': tg_workers|string, 'SECRET': tg_secret, 'MODE': tg_mode, 'PUBLIC_IP': tg_public_ip | default(ansible_default_ipv4.address)} | combine({'DOMAIN': tg_domain} if tg_mode == 'faketls' else {})) if tg_engine == 'mtproxy' else {} }}"
+    labels:
+      io.megatg.managed: "true"
+    log_driver: json-file
+    log_options:
+      max-size: 10m
+      max-file: '3'
+  no_log: true
+  diff: false

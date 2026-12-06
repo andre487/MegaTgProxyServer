@@ -1,0 +1,24 @@
+---
+- name: Require an available or project-managed classic router name
+  ansible.builtin.assert:
+    that: not tg_existing_router.exists or (tg_existing_router.container.Config.Labels | default({}, true)).get('io.megatg.classic-router') == 'true'
+
+- name: Write classic routing configuration
+  ansible.builtin.template:
+    src: classic-router.cfg.j2
+    dest: /etc/megatg/classic-router.cfg
+    mode: '0644'
+
+- name: Prepare classic TCP router while the current proxy still serves traffic
+  community.docker.docker_container:
+    name: megatg-classic-router
+    image: haproxy:3.2.28-alpine
+    pull: missing
+    state: "{{ 'started' if tg_existing_router.exists and tg_existing_router.container.State.Running else 'present' }}"
+    restart_policy: unless-stopped
+    network_mode: "{{ tg_network }}"
+    published_ports: "{{ ['0.0.0.0:' ~ tg_port|string ~ ':8443'] + (['[::]:' ~ tg_port|string ~ ':8443'] if tg_publish_ipv6 else []) }}"
+    volumes: ["/etc/megatg/classic-router.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    labels:
+      io.megatg.classic-router: "true"
+      io.megatg.router-config: "{{ lookup('template', 'classic-router.cfg.j2') | hash('sha256') }}"

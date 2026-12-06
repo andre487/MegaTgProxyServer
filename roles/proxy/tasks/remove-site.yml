@@ -1,0 +1,14 @@
+---
+- name: Inspect existing site container
+  community.docker.docker_container_info:
+    name: megatg-caddy
+  register: tg_previous_site
+
+- name: Retire the project site after restoring the configured fallback
+  community.docker.docker_container:
+    name: megatg-caddy
+    state: absent
+    keep_volumes: true
+  when:
+    - tg_previous_site.exists
+    - (tg_previous_site.container.Config.Labels | default({}, true)).get('io.megatg.site') == 'true'

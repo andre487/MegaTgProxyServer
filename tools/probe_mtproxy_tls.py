@@ -1,4 +1,4 @@
-"""Live regression check: legacy and modern FakeTLS plus encrypted MTProto."""
+"""Verify a Telegram resPQ through classic MTProxy or legacy and modern FakeTLS."""
 import argparse
 import hashlib
 import hmac
@@ -44,7 +44,6 @@ def client_hello(domain, key, modern):
 
 
 def probe(address, port, domain, key, modern):
-    hello, random = client_hello(domain, key, modern)
     with socket.create_connection((address, port), timeout=15) as connection:
         def read(size):
             data = b''
@@ -59,16 +58,18 @@ def probe(address, port, domain, key, modern):
             header = read(5)
             return header, read(int.from_bytes(header[3:5], 'big'))
 
-        connection.sendall(hello)
-        reply = bytearray()
-        for _ in range(3):
-            header, payload = record()
-            reply += header + payload
-        digest = bytes(reply[11:43])
-        reply[11:43] = bytes(32)
-        assert hmac.compare_digest(digest, hmac.digest(key, random + reply, 'sha256')), 'FakeTLS HMAC mismatch: server rejected ClientHello'
-        assert reply[76:78] == (b'\x13\x02' if modern else b'\x13\x01'), 'Incorrect selected cipher suite'
-        assert reply[44:76] == hello[44:76], 'Incorrect session ID'
+        if domain:
+            hello, random = client_hello(domain, key, modern)
+            connection.sendall(hello)
+            reply = bytearray()
+            for _ in range(3):
+                header, payload = record()
+                reply += header + payload
+            digest = bytes(reply[11:43])
+            reply[11:43] = bytes(32)
+            assert hmac.compare_digest(digest, hmac.digest(key, random + reply, 'sha256')), 'FakeTLS HMAC mismatch: server rejected ClientHello'
+            assert reply[76:78] == (b'\x13\x02' if modern else b'\x13\x01'), 'Incorrect selected cipher suite'
+            assert reply[44:76] == hello[44:76], 'Incorrect session ID'
 
         header = bytearray(secrets.token_bytes(64))
         header[0] = 0x89
@@ -83,17 +84,27 @@ def probe(address, port, domain, key, modern):
         body = struct.pack('<I', 0xbe7e8ef1) + nonce
         message = struct.pack('<QQI', 0, int(time.time()*2**32) & ~3, len(body)) + body + secrets.token_bytes(8)
         payload = bytes(header) + encrypt.update(struct.pack('<I', len(message)) + message)
-        connection.sendall(b'\x14\x03\x03\x00\x01\x01\x17\x03\x03' + u16(len(payload)) + payload)
+        if domain:
+            payload = b'\x14\x03\x03\x00\x01\x01\x17\x03\x03' + u16(len(payload)) + payload
+        connection.sendall(payload)
         response = b''
         while len(response) < 4 or len(response) < 4 + int.from_bytes(response[:4], 'little'):
-            header, payload = record()
-            if header[0] == 23:
-                response += decrypt.update(payload)
+            if domain:
+                header, payload = record()
+                if header[0] != 23:
+                    continue
+            else:
+                remaining = 4 - len(response) if len(response) < 4 else 4 + int.from_bytes(response[:4], 'little') - len(response)
+                payload = read(remaining)
+            response += decrypt.update(payload)
             if len(response) >= 4:
                 assert int.from_bytes(response[:4], 'little') <= 1048576, 'Oversized response'
         response = response[4:]
         assert response[:8] == bytes(8) and response[20:24] == struct.pack('<I', 0x05162463), 'Expected MTProto resPQ'
         assert response[24:40] == nonce, 'MTProto nonce mismatch'
+    if not domain:
+        print(f'{address}:{port}: classic MTProto OK')
+        return
     print(f'{address}:{port}: {"modern ML-KEM/GREASE" if modern else "legacy"} ClientHello ({len(hello)} bytes), FakeTLS and MTProto OK')
 
 
@@ -110,13 +121,14 @@ def inventory_target(name, inventory_path):
     if isinstance(secret, dict):
         password = Path(os.environ['ANSIBLE_VAULT_PASSWORD_FILE']).expanduser().read_bytes().strip()
         secret = vault.VaultLib([('default', vault.VaultSecret(password))]).decrypt(secret['__ansible_vault']).decode()
-    return int(host['tg_port']), host['tg_domain'], bytes.fromhex(secret)
+    return int(host['tg_port']), host['tg_domain'] if host.get('tg_mode') != 'classic' else None, bytes.fromhex(secret)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('host', help='Backend inventory name, or FakeTLS domain with --secret-stdin')
     parser.add_argument('address', help='Address to test')
+    parser.add_argument('--classic', action='store_true', help='Probe classic obfuscated MTProto without FakeTLS')
     parser.add_argument('--inventory', type=Path)
     parser.add_argument('--secret-stdin', type=int, metavar='PORT', help='Read the raw hex secret from stdin and probe PORT')
     args = parser.parse_args()
@@ -124,5 +136,7 @@ if __name__ == '__main__':
         port, domain, key = inventory_target(args.host, args.inventory)
     else:
         port, domain, key = args.secret_stdin, args.host, bytes.fromhex(sys.stdin.read())
-    for modern in [False, True]:
+    if args.classic:
+        domain = None
+    for modern in ([False, True] if domain else [False]):
         probe(args.address, port, domain, key, modern)
